@@ -3,6 +3,7 @@ session_start();
 
 include '../config/database.php';
 include '../config/handle_cors.php';
+include '../config/tally.php';
 
 header('Content-Type: application/json');
 
@@ -53,98 +54,57 @@ if ($ward_result->num_rows === 0) {
     exit;
 }
 
-$election_check = $conn->prepare("SELECT election_id, status FROM elections WHERE location_id = ? AND status = 'Completed'");
-$election_check->bind_param("i", $location_id);
+// the latest finished election covering this ward: its own, or one for all wards
+$election_check = $conn->prepare("SELECT election_id, ward FROM elections
+    WHERE location_id = ? AND (ward = 0 OR ward = ?) AND status = 'Completed'
+    ORDER BY end_date DESC, election_id DESC LIMIT 1");
+$election_check->bind_param("ii", $location_id, $ward_number);
 $election_check->execute();
-$election_result = $election_check->get_result();
+$election = $election_check->get_result()->fetch_assoc();
 
-if ($election_result->num_rows === 0) {
+if (!$election) {
     echo json_encode(["success" => false, "message" => "No completed election found for this location"]);
     exit;
 }
 
-$election = $election_result->fetch_assoc();
-$election_id = $election['election_id'];
+$votes = election_votes($conn, $election['election_id'], (int) $ward_number);
+$candidates = election_tally($conn, $location_id, (int) $ward_number, $votes);
 
-$data = [];
-
-$total_votes_query = "
-    SELECT COUNT(v.vote_id) AS total_votes 
-    FROM votes v
-    JOIN candidates c ON v.candidate_id = c.candidate_id
-    WHERE v.election_id = ? AND c.location_id = ? AND c.ward = ?";
-$stmt = $conn->prepare($total_votes_query);
-$stmt->bind_param("iii", $election_id, $location_id, $ward_number);
-$stmt->execute();
-$total_votes_result = $stmt->get_result()->fetch_assoc();
-$data['total_votes'] = $total_votes_result['total_votes'];
-
-$post_votes_query = "
-    SELECT p.post_id, p.post_name, COUNT(v.vote_id) AS vote_count
-    FROM posts p
-    LEFT JOIN votes v ON p.post_id = v.post_id AND v.election_id = ?
-    JOIN candidates c ON v.candidate_id = c.candidate_id
-    WHERE c.location_id = ? AND c.ward = ?
-    GROUP BY p.post_id, p.post_name
-    ORDER BY vote_count DESC";
-$stmt = $conn->prepare($post_votes_query);
-$stmt->bind_param("iii", $election_id, $location_id, $ward_number);
-$stmt->execute();
-$post_votes_result = $stmt->get_result();
-$data['votes_per_post'] = [];
-while ($row = $post_votes_result->fetch_assoc()) {
-    $data['votes_per_post'][] = $row;
+$posts = [];
+$parties = [];
+$per_candidate = [];
+foreach ($candidates as $c) {
+    $posts[$c['post_id']] ??= ['post_id' => $c['post_id'], 'post_name' => $c['post_name'], 'vote_count' => 0];
+    $posts[$c['post_id']]['vote_count'] += $c['vote_count'];
+    $parties[$c['party_name']] ??= ['party_name' => $c['party_name'], 'vote_count' => 0];
+    $parties[$c['party_name']]['vote_count'] += $c['vote_count'];
+    $per_candidate[] = [
+        'candidate_id' => $c['candidate_id'],
+        'candidate_name' => $c['candidate_name'],
+        'party_name' => $c['party_name'],
+        'post_name' => $c['post_name'],
+        'vote_count' => $c['vote_count'],
+    ];
 }
 
-$candidate_votes_query = "
-    SELECT c.candidate_id, c.candidate_name, c.party_name, p.post_name, COUNT(v.vote_id) AS vote_count
-    FROM candidates c
-    LEFT JOIN votes v ON c.candidate_id = v.candidate_id AND v.election_id = ?
-    JOIN posts p ON c.post_id = p.post_id
-    WHERE c.location_id = ? AND c.ward = ?
-    GROUP BY c.candidate_id, c.candidate_name, c.party_name, p.post_name
-    ORDER BY p.post_id, vote_count DESC";
-$stmt = $conn->prepare($candidate_votes_query);
-$stmt->bind_param("iii", $election_id, $location_id, $ward_number);
-$stmt->execute();
-$candidate_votes_result = $stmt->get_result();
-$data['votes_per_candidate'] = [];
-while ($row = $candidate_votes_result->fetch_assoc()) {
-    $data['votes_per_candidate'][] = $row;
+$genders = [];
+foreach ($votes as $v) {
+    $gender = $v['gender'] ?? 'Unknown';
+    $genders[$gender] ??= ['gender' => $gender, 'vote_count' => 0];
+    $genders[$gender]['vote_count']++;
 }
 
-$party_votes_query = "
-    SELECT c.party_name, COUNT(v.vote_id) AS vote_count
-    FROM candidates c
-    LEFT JOIN votes v ON c.candidate_id = v.candidate_id AND v.election_id = ?
-    WHERE c.location_id = ? AND c.ward = ?
-    GROUP BY c.party_name
-    ORDER BY vote_count DESC";
-$stmt = $conn->prepare($party_votes_query);
-$stmt->bind_param("iii", $election_id, $location_id, $ward_number);
-$stmt->execute();
-$party_votes_result = $stmt->get_result();
-$data['votes_per_party'] = [];
-while ($row = $party_votes_result->fetch_assoc()) {
-    $data['votes_per_party'][] = $row;
-}
+$by_count = fn($a, $b) => $b['vote_count'] <=> $a['vote_count'];
+usort($posts, $by_count);
+usort($parties, $by_count);
 
-$gender_votes_query = "
-    SELECT g.gender, COUNT(v.vote_id) AS vote_count
-    FROM government_voters g
-    JOIN users u ON g.voter_id = u.voter_id
-    JOIN votes v ON u.voter_id = v.voter_id
-    JOIN candidates c ON v.candidate_id = c.candidate_id
-    WHERE v.election_id = ? AND c.location_id = ? AND c.ward = ?
-    GROUP BY g.gender";
-$stmt = $conn->prepare($gender_votes_query);
-$stmt->bind_param("iii", $election_id, $location_id, $ward_number);
-$stmt->execute();
-$gender_votes_result = $stmt->get_result();
-$data['votes_by_gender'] = [];
-while ($row = $gender_votes_result->fetch_assoc()) {
-    $data['votes_by_gender'][] = $row;
-}
+$data = [
+    'total_votes' => count($votes),
+    'votes_per_post' => $posts,
+    'votes_per_candidate' => $per_candidate,
+    'votes_per_party' => $parties,
+    'votes_by_gender' => array_values($genders),
+];
 
 echo json_encode(["success" => true, "data" => $data]);
 ?>
