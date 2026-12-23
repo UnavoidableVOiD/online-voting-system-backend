@@ -139,7 +139,7 @@ foreach ($votes as $vote) {
     }
     $post_name = $post_result->fetch_assoc()['post_name'];
 
-    if ($post_name !== 'Ward Member' && count($candidate_ids) > 1) {
+    if ($post_name !== 'Ward Member' && (count($candidate_ids) > 1 || in_array($post_id, array_column($flattened_votes, 'post_id'), true))) {
         echo json_encode(["success" => false, "message" => "Only one candidate can be selected for post: " . $post_name]);
         exit;
     }
@@ -167,28 +167,42 @@ if (count($ward_member_candidate_ids) !== count(array_unique($ward_member_candid
     exit;
 }
 
+$area_query = $conn->prepare("SELECT g.location_id, g.ward FROM government_voters g
+    JOIN elections e ON e.location_id = g.location_id AND (e.ward = 0 OR e.ward = g.ward)
+    WHERE g.voter_id = ? AND e.election_id = ?");
+$area_query->bind_param("si", $voter_id, $election_id);
+$area_query->execute();
+$area = $area_query->get_result()->fetch_assoc();
+if (!$area) {
+    echo json_encode(["success" => false, "message" => "You cannot vote in this election."]);
+    exit;
+}
+
 $success_votes = [];
 $failed_votes = [];
 
 $conn->begin_transaction();
 try {
+    // lock the voter's row so two requests sent together cannot both pass the check
+    $lock = $conn->prepare("SELECT is_voted FROM users WHERE voter_id = ? FOR UPDATE");
+    $lock->bind_param("s", $voter_id);
+    $lock->execute();
+    $lock->get_result();
+    $vote_check->execute();
+    if ($vote_check->get_result()->fetch_row()[0] > 0) {
+        throw new Exception("You have already voted in this election.");
+    }
+
     foreach ($flattened_votes as $vote) {
         $candidate_id = $vote['candidate_id'];
         $post_id = $vote['post_id'];
 
-        $candidate_check = $conn->prepare("SELECT candidate_id FROM candidates WHERE candidate_id = ? AND post_id = ?");
-        $candidate_check->bind_param("ii", $candidate_id, $post_id);
+        $candidate_check = $conn->prepare("SELECT candidate_id FROM candidates WHERE candidate_id = ? AND post_id = ? AND location_id = ? AND (ward = 0 OR ward = ?)");
+        $candidate_check->bind_param("iiii", $candidate_id, $post_id, $area['location_id'], $area['ward']);
         $candidate_check->execute();
-        $candidate_result = $candidate_check->get_result();
 
-        if ($candidate_result->num_rows === 0) {
-            $failed_votes[] = ["post_id" => $post_id, "candidate_id" => $candidate_id, "message" => "Candidate not found"];
-
-            $log_stmt = $conn->prepare("INSERT INTO vote_logs (voter_id, election_id, post_id, candidate_id, encrypted_candidate_id, salt, vote_hash, status, message) VALUES (?, ?, ?, ?, '', '', '', 'FAILED', ?)");
-            $log_stmt->bind_param("siiss", $voter_id, $election_id, $post_id, $candidate_id, $failed_votes[count($failed_votes) - 1]['message']);
-            $log_stmt->execute();
-
-            continue;
+        if ($candidate_check->get_result()->num_rows === 0) {
+            throw new Exception("Candidate is not on your ballot");
         }
 
         $random_salt = bin2hex(random_bytes(8));
@@ -207,14 +221,14 @@ try {
         if ($insert_vote->execute()) {
             $success_votes[] = $vote;
 
-            $log_stmt = $conn->prepare("INSERT INTO vote_logs (voter_id, election_id, post_id, candidate_id, encrypted_candidate_id, salt, vote_hash, status, message) VALUES (?, ?, ?, ?, ?, ?, ?, 'SUCCESS', 'Vote recorded successfully')");
-            $log_stmt->bind_param("siissss", $voter_id, $election_id, $post_id, $candidate_id, $encrypted_candidate_id, $random_salt, $vote_hash);
+            $log_stmt = $conn->prepare("INSERT INTO vote_logs (voter_id, election_id, post_id, candidate_id, encrypted_candidate_id, salt, vote_hash, status, message) VALUES (?, ?, ?, 0, '', '', '', 'SUCCESS', 'Vote recorded successfully')");
+            $log_stmt->bind_param("sii", $voter_id, $election_id, $post_id);
             $log_stmt->execute();
         } else {
             $failed_votes[] = ["post_id" => $post_id, "candidate_id" => $candidate_id, "message" => "Failed to cast vote"];
 
-            $log_stmt = $conn->prepare("INSERT INTO vote_logs (voter_id, election_id, post_id, candidate_id, encrypted_candidate_id, salt, vote_hash, status, message) VALUES (?, ?, ?, ?, '', '', '', 'FAILED', ?)");
-            $log_stmt->bind_param("siiss", $voter_id, $election_id, $post_id, $candidate_id, $failed_votes[count($failed_votes) - 1]['message']);
+            $log_stmt = $conn->prepare("INSERT INTO vote_logs (voter_id, election_id, post_id, candidate_id, encrypted_candidate_id, salt, vote_hash, status, message) VALUES (?, ?, ?, 0, '', '', '', 'FAILED', ?)");
+            $log_stmt->bind_param("siis", $voter_id, $election_id, $post_id, $failed_votes[count($failed_votes) - 1]['message']);
             $log_stmt->execute();
         }
     }

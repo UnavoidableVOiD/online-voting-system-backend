@@ -39,7 +39,7 @@ if ($result->num_rows === 0) {
     exit;
 }
 
-$otp = rand(100000, 999999);
+$otp = random_int(100000, 999999);
 $otp_expiry = date('Y-m-d H:i:s', strtotime('+15 minutes'));
 
 $stmt = $conn->prepare("UPDATE users SET password_reset_token = ?, password_reset_expiry = ? WHERE email = ?");

@@ -1,0 +1,4 @@
+backend/config/secrets.local.php
+vendor/
+*_debug.txt
+session_log.txt

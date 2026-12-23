@@ -25,16 +25,19 @@ $email = $_SESSION['email'];
 $user_id = $_SESSION['user_id'];
 
 if (empty($_FILES)) {
-    die(json_encode(["success" => false, "message" => "No file data received.", "debug" => $_FILES]));
+    die(json_encode(["success" => false, "message" => "No file data received."]));
 }
 
 if (!isset($_FILES['voter_id_image'])) {
-    error_log("No file uploaded in \$_FILES['voter_id_image']. Request headers: " . print_r(getallheaders(), true));
     echo json_encode(["success" => false, "message" => "No file data received."]);
     exit;
 }
 
 $file = $_FILES['voter_id_image'];
+if ($file['size'] > 5 * 1024 * 1024 || !in_array(mime_content_type($file['tmp_name']), ['image/jpeg', 'image/png'], true)) {
+    http_response_code(400);
+    die(json_encode(["success" => false, "message" => "Upload a JPEG or PNG under 5 MB."]));
+}
 $imageData = file_get_contents($file['tmp_name']);
 
 if ($imageData === false) {

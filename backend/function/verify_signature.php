@@ -1,6 +1,10 @@
 <?php
 // validate_signature.php
 session_start();
+if (!isset($_SESSION['user_id']) || $_SESSION['role'] != 1) {
+    http_response_code(403);
+    exit('Admins only');
+}
 
 include '../config/database.php';
 include '../config/encryption.php'; 
@@ -52,7 +56,7 @@ function validateSignature($vote_id, $conn, $secret_key) {
 
     $recalculated_signature = hash_hmac("sha256", $vote_data_string, $secret_key);
 
-    if ($recalculated_signature === $stored_signature) {
+    if (hash_equals($recalculated_signature, (string) $stored_signature)) {
         return ["valid" => true, "message" => "Signature matches - Vote is authentic"];
     } else {
         return ["valid" => false, "message" => "Signature mismatch - Vote may be tampered or fake"];
