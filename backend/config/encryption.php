@@ -1,8 +1,13 @@
 <?php
 
-$secret_key = "8703eed875b2c832dfe2583a34851212805df7b1b778f8981b3fd67a32fdc630";
+$secrets = require __DIR__ . '/secrets.php';
+$secret_key = $secrets['signing_key'];
 
-define('ENCRYPTION_KEY', hex2bin('ee51a202c256f7bffc9bdccba2db14584204cca30c4c1c6cb96a20f4ffbeae97'));
+if (strlen($secrets['encryption_key']) !== 64 || strlen($secret_key) !== 64) {
+    http_response_code(500);
+    exit('Set encryption_key and signing_key in secrets.local.php');
+}
+define('ENCRYPTION_KEY', hex2bin($secrets['encryption_key']));
 
 function generateIV() {
     return openssl_random_pseudo_bytes(16); 

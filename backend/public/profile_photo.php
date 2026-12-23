@@ -21,7 +21,6 @@ $email = $_SESSION['email'];
 $user_id = $_SESSION['user_id'];
 
 if (empty($_FILES) || !isset($_FILES['profile_photo'])) {
-    error_log("No file uploaded in \$_FILES['profile_photo']. Request headers: " . print_r(getallheaders(), true));
     echo json_encode(["success" => false, "message" => "No file data received."]);
     exit;
 }
@@ -29,7 +28,7 @@ if (empty($_FILES) || !isset($_FILES['profile_photo'])) {
 $file = $_FILES['profile_photo'];
 $allowed_types = ['image/jpeg', 'image/png', 'image/jpg'];
 
-if (!in_array($file['type'], $allowed_types)) {
+if (!in_array(mime_content_type($file['tmp_name']), $allowed_types, true)) {
     http_response_code(400);
     echo json_encode(["success" => false, "message" => "Invalid file type. Only JPG, JPEG, and PNG are allowed."]);
     exit;

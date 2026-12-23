@@ -43,7 +43,7 @@ if (strlen($message) < 10) {
     exit;
 }
 
-$to = 'aprabhat80@gmail.com'; 
+$to = (require __DIR__ . '/../config/secrets.php')['admin_email'];
 $subject = "Assistance Request: Voter ID Issue - " . $voter_id;
 $email_body = "From: " . $email . "\n";
 $email_body .= "Voter ID: " . $voter_id . "\n";

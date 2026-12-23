@@ -6,9 +6,10 @@ require '../../vendor/autoload.php';
 
 define('SMTP_HOST', 'smtp.gmail.com'); 
 define('SMTP_PORT', 587);  
-define('SMTP_USER', 'aprabhat80@gmail.com'); 
-define('SMTP_PASS', 'awimdzjtnpdizano');  
-define('SMTP_FROM_EMAIL', 'no-reply@electionsystem.com'); 
+$secrets = require __DIR__ . '/secrets.php';
+define('SMTP_USER', $secrets['smtp_user']);
+define('SMTP_PASS', $secrets['smtp_password']);
+define('SMTP_FROM_EMAIL', $secrets['smtp_user']);
 define('SMTP_FROM_NAME', 'e-मत Team'); 
 
 function sendEmail($to, $subject, $message) {

@@ -17,7 +17,7 @@ A voting platform for Nepal's local elections, organised by district and ward, w
 
 ## How a vote is stored
 
-The server accepts a vote only from a verified voter who has not already voted, while the election is ongoing, and records the whole ballot in one database transaction. Each row in `votes` holds the candidate ID encrypted with AES-256-CBC, an HMAC-SHA256 signature and a salted SHA-256 hash. `backend/function/verify_signature.php` checks the signature and hash of a given vote.
+The server accepts a vote only from a verified voter who has not already voted, while the election is ongoing, and records the whole ballot in one database transaction. Each row in `votes` holds the candidate ID encrypted with AES-256-CBC, an HMAC-SHA256 signature and a salted SHA-256 hash. `backend/function/verify_signature.php` lets an admin check the signature and hash of a given vote.
 
 ## My part
 
@@ -28,7 +28,7 @@ Going by `git blame`, most of the surviving backend code is mine, including voti
 You need PHP, MySQL, Composer and Node.js. The database schema is not included in this repository.
 
 1. Run `composer install` in the project root.
-2. Set the database connection in `backend/config/database.php` and your own SMTP account in `backend/config/mail_config.php`.
+2. Copy `backend/config/secrets.example.php` to `backend/config/secrets.local.php` and fill in the database, mail account and two keys.
 3. Serve `backend/` with PHP. The frontend expects it at the address set in `fronted/src/api/baseApi.js`.
 4. In `fronted/`, run `npm install` and `npm run dev`.
 
@@ -36,7 +36,6 @@ You need PHP, MySQL, Composer and Node.js. The database schema is not included i
 
 This is coursework and is not safe for a real election.
 
-- `vote_logs` stores the voter ID next to the unencrypted candidate ID, so the ballot is not secret
-- The encryption and signing keys are committed in the repository
-- The app never calls the verification endpoint, and the endpoint does not require a login
-- CORS allows any origin, and PHP errors are shown to the client
+- A `votes` row names the voter beside the encrypted choice, so anyone with the database and the key can see who voted for whom
+- Keys and a mail password committed in earlier versions are still in the Git history, so never reuse them
+- There are no automated tests

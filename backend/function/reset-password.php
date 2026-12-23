@@ -2,6 +2,7 @@
 include '../config/database.php';
 include '../config/mail_config.php';
 include '../config/handle_cors.php';
+include '../config/rate_limit.php';
 
 header('Content-Type: application/json');
 
@@ -31,6 +32,11 @@ if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
     exit;
 }
 
+if (!allow_attempt($conn, $email)) {
+    echo json_encode(["success" => false, "message" => "Too many failed attempts. Try again in 10 minutes."]);
+    exit;
+}
+
 $stmt = $conn->prepare("SELECT password_reset_token, password_reset_expiry FROM users WHERE email = ?");
 $stmt->bind_param("s", $email);
 $stmt->execute();
@@ -45,7 +51,7 @@ $user = $result->fetch_assoc();
 $stored_otp = $user['password_reset_token'];
 $otp_expiry = $user['password_reset_expiry'];
 
-if ($otp !== $stored_otp) {
+if (!is_string($otp) || !$stored_otp || !hash_equals((string) $stored_otp, $otp)) {
     echo json_encode(["success" => false, "message" => "Invalid OTP"]);
     exit;
 }
@@ -55,6 +61,7 @@ if (strtotime($otp_expiry) < time()) {
     exit;
 }
 
+clear_attempts($conn, $email);
 $password_hash = password_hash($new_password, PASSWORD_DEFAULT);
 $stmt = $conn->prepare("UPDATE users SET password = ?, password_reset_token = NULL, password_reset_expiry = NULL WHERE email = ?");
 $stmt->bind_param("ss", $password_hash, $email);

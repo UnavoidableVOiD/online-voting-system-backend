@@ -5,7 +5,7 @@ session_start();
 include '../config/database.php';
 include '../config/handle_cors.php';
 include '../config/mail_config.php';
-include '../config/encryption.php'; 
+
 
 header('Content-Type: application/json');
 
@@ -55,7 +55,7 @@ if ($user_result->num_rows > 0) {
     exit;
 }
 
-$encrypted_password = encryptData($password);
+$encrypted_password = password_hash($password, PASSWORD_DEFAULT);
 
 function generateOTP($length = 8) {
     $characters = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
