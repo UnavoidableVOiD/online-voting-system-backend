@@ -50,6 +50,16 @@ const ElectionResults = () => {
     }
   }, [elections]);
 
+  // the post tabs belong to one election, so pick the new election's copy of the post
+  const showElection = (election) => {
+    const posts = Object.values(election.results || {});
+    setSelectedElection(election);
+    setSelectedResult(
+      posts.find((post) => post.post_name === selectedResult.post_name) ||
+        posts[0] || { post_name: "", candidates: [] }
+    );
+  };
+
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -247,7 +257,7 @@ const ElectionResults = () => {
               {elections.map((election) => (
                 <button
                   key={election.election_id}
-                  onClick={() => setSelectedElection(election)}
+                  onClick={() => showElection(election)}
                   className={`w-full text-left p-4 rounded-xl transition-all ${
                     selectedElection?.election_id === election.election_id
                       ? "bg-indigo-50 border-2 border-indigo-200 shadow-md"
